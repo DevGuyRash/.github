@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "FutureDevGuys shared Renovate preset for low-maintenance, label-driven dependency updates.",
+  "description": "Shared Renovate preset for low-maintenance, label-driven dependency updates.",
   "extends": [
     "config:recommended",
     ":label(renovate)",

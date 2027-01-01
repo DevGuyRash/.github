@@ -43,7 +43,7 @@ env:
 
 jobs:
   renovate:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && vars.RENOVATE_CENTRAL_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:

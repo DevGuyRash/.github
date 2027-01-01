@@ -14,7 +14,7 @@ from pathlib import Path
 
 
 USES_RE = re.compile(
-    r"^\s+uses:\s+FutureDevGuys/\.github/\.github/workflows/security-scan\.yml@([0-9a-f]{40})\s*$",
+    r"^\s+uses:\s+DevGuyRash/\.github/\.github/workflows/security-scan\.yml@([0-9a-f]{40})\s*$",
     re.MULTILINE,
 )
 REVISION_RE = re.compile(

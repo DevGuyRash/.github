@@ -215,6 +215,13 @@ class CallerContractTests(unittest.TestCase):
         fixture = REPO_ROOT / ".github/tests/fixtures/security-scan-caller.yml"
         self.assertEqual(adoption.validate_caller(fixture.read_text(encoding="utf-8")), [])
 
+    def test_documented_owner_matches_auditor(self):
+        docs = (REPO_ROOT / "context/shared-workflows.md").read_text()
+        caller = "name: security-scan" + docs.split("name: security-scan", 1)[1].split("```", 1)[0]
+        caller = caller.replace("<SHA>", "1" * 40)
+        self.assertEqual(adoption.validate_caller(caller), [])
+        self.assertTrue(adoption.validate_caller(caller.replace("DevGuyRash/", "other/")))
+
     def test_dependency_bot_skip_is_rejected(self):
         fixture = REPO_ROOT / ".github/tests/fixtures/security-scan-caller.yml"
         text = fixture.read_text(encoding="utf-8") + "\n# is_dependency_bot_pr\n"
