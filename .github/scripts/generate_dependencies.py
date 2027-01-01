@@ -33,13 +33,22 @@ def regular_path(name):
             and all(part and not part.startswith(".") for part in name.split("/")))
 
 
+def input_path(name):
+    if not isinstance(name, str):
+        return False
+    parent, _, leaf = name.rpartition("/")
+    if leaf in (".terraform.lock.hcl", ".python-version"):
+        return not name.startswith("/") and (not parent or regular_path(parent))
+    return regular_path(name)
+
+
 def policy(data):
     config = json.loads(data)
     require(set(config) == {"inputs", "commands", "outputs"})
     for entries in config.values():
         require(isinstance(entries, list) and 1 <= len(entries) <= 64)
     for pattern in config["inputs"]:
-        require(regular_path(pattern.replace("*", "x")))
+        require(isinstance(pattern, str) and input_path(pattern.replace("*", "x")))
     for name in config["outputs"]:
         require(regular_path(name) and Path(name).suffix in DATA)
     require(len(set(config["outputs"])) == len(config["outputs"]))
@@ -77,8 +86,8 @@ def generated_commit(api, repo, head, config):
 
 
 def check_input(name, config):
-    require(regular_path(name) and name not in config["outputs"]
-            and (Path(name).suffix in DATA or Path(name).name == "Dockerfile")
+    require(input_path(name) and name not in config["outputs"]
+            and (Path(name).suffix in DATA | {".tf"} or Path(name).name in {"Dockerfile", ".terraform.lock.hcl", ".python-version"})
             and any(fnmatch.fnmatchcase(name, pattern) for pattern in config["inputs"]))
 
 

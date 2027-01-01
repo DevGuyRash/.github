@@ -124,7 +124,7 @@ class RepositoryMergeTests(unittest.TestCase):
         config = json.loads(docs.split("#### Hosted Renovate on Mend")[1].split("```json")[1].split("```")[0])
         self.assertEqual(config["extends"], ["github>DevGuyRash/.github:mend"])
         hosted = json.loads((ROOT / "mend.json").read_text())
-        self.assertEqual(hosted["extends"], ["github>DevGuyRash/.github:renovate-config"])
+        self.assertEqual(hosted["extends"], ["./renovate-config"])
         self.assertFalse(hosted["automerge"])
         self.assertEqual(hosted["rebaseWhen"], "auto")
         self.assertTrue({"prConcurrentLimit", "branchConcurrentLimit"}.isdisjoint(hosted))

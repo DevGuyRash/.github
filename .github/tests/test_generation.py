@@ -179,6 +179,19 @@ class GeneratedUpdate(unittest.TestCase):
         self.api.behind = True
         self.assertIn("would_request_rebase", self.merge(DRY_RUN="true"))
 
+    def test_terraform_source_lock_and_runtime_version_are_input_only(self):
+        config = gen.policy(json.dumps(dict(POLICY, inputs=[
+            "iac/*.tf", "iac/*.terraform.lock.hcl", ".python-version"])))
+        gen.check_proposal({"files": [{"status": "modified", "filename": path} for path in (
+            "iac/main/versions.tf", "iac/.terraform.lock.hcl", "iac/modules/a/.terraform.lock.hcl",
+            ".python-version")]}, config)
+        for path in [".github/settings.tf", "iac/.git/config.tf", "iac/../other.tf",
+                     "iac/evil.terraform.lock.hcl", "iac/.secrets.hcl", "/.python-version"]:
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                gen.check_input(path, config)
+        with self.assertRaises(ValueError):
+            gen.policy(json.dumps(dict(POLICY, outputs=["iac/.terraform.lock.hcl"])))
+
     def test_workflow_permissions_and_example(self):
         def read(path):
             return json.loads(subprocess.check_output(["yq", "-o=json", ".", ROOT / ".github/workflows" / path]))
