@@ -122,9 +122,9 @@ class RepositoryMergeTests(unittest.TestCase):
     def test_documented_mend_route_accepts_only_the_selected_app(self):
         docs = (ROOT / "README.md").read_text()
         config = json.loads(docs.split("#### Hosted Renovate on Mend")[1].split("```json")[1].split("```")[0])
-        self.assertEqual(config["extends"], ["github>FutureDevGuys/.github:mend"])
+        self.assertEqual(config["extends"], ["github>DevGuyRash/.github:mend"])
         hosted = json.loads((ROOT / "mend.json").read_text())
-        self.assertEqual(hosted["extends"], ["github>FutureDevGuys/.github:renovate-config"])
+        self.assertEqual(hosted["extends"], ["github>DevGuyRash/.github:renovate-config"])
         self.assertFalse(hosted["automerge"])
         self.assertEqual(hosted["rebaseWhen"], "auto")
         self.assertTrue({"prConcurrentLimit", "branchConcurrentLimit"}.isdisjoint(hosted))

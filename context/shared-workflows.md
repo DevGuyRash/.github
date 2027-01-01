@@ -12,7 +12,7 @@ The [repository README](../README.md#renovate) owns the shared dependency-automa
 
 ### Optional Docker image compatibility
 
-The shared `docker-image-compat.json` preset is callable from any repository with `extends: ["github>FutureDevGuys/.github:docker-image-compat#<SHA>"]`, replacing `<SHA>` with its reviewed 40-character central commit. Existing adopters retain their defaults until they opt in; this preset does not enroll a repository or create a runner.
+The shared `docker-image-compat.json` preset is callable from any repository with `extends: ["github>DevGuyRash/.github:docker-image-compat#<SHA>"]`, replacing `<SHA>` with its reviewed 40-character central commit. Existing adopters retain their defaults until they opt in; this preset does not enroll a repository or create a runner.
 
 The preset compares IT-Tools calendar tags by their date and preserves the publisher's full commit-hash tag. Different hashes on the same date do not establish release order. It also permits Docker GHCR patch/minor proposals when the registry supplies no publication timestamp, and adds `manual-review` to every matching proposal. A known timestamp still uses the inherited cooldown. This does not change Docker Hub, digest or major-update policy; repositories retain their own workload approvals and longer cooldowns. The central merge owner still requires current-head maintainer approval for the review label.
 
@@ -57,7 +57,7 @@ permissions:
 
 jobs:
   trivy:
-    uses: FutureDevGuys/.github/.github/workflows/security-scan.yml@<SHA>
+    uses: DevGuyRash/.github/.github/workflows/security-scan.yml@<SHA>
     with:
       workflow_revision: "<SHA>"
     permissions:

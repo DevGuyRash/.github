@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from copy import deepcopy
 from pathlib import Path
 
@@ -61,6 +62,12 @@ security_release = load_module(
 
 
 class SecurityContractRevisionTests(unittest.TestCase):
+    def setUp(self):
+        # Synthetic repositories must never ask the operator to sign test data.
+        config = patch.dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull)
+        config.start()
+        self.addCleanup(config.stop)
+
     def git(self, root: Path, *arguments: str) -> str:
         return subprocess.run(
             ["git", *arguments],

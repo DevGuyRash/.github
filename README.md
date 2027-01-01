@@ -1,6 +1,6 @@
-# FutureDevGuys Org Automation
+# Shared dependency automation
 
-This repository is the shared automation home for `FutureDevGuys`.
+Reusable dependency policy for personal accounts and organizations. The hosted presets and checked merger run independently of the optional central controller.
 
 ## Renovate
 
@@ -24,7 +24,7 @@ The sweep refreshes or requests a signed rebuild of a trusted manually held PR b
 
 ### Choosing a Renovate writer
 
-Before switching an enrolled project to Mend, remove its [central marker](#dependency-automation-marker), verify the next inventory excludes it and wait for running scans to finish. The policy repository itself is always a central target.
+Before switching an enrolled project to Mend, remove its [central marker](#dependency-automation-marker), verify the next inventory excludes it and wait for running scans to finish. An enabled organization controller always includes itself. The personal library uses Mend with the two central schedules disabled.
 
 #### Hosted Renovate on Mend
 
@@ -32,13 +32,13 @@ Install the [Renovate GitHub App](https://github.com/apps/renovate) only on the 
 
 ```json
 {
-  "extends": ["github>FutureDevGuys/.github:mend"]
+  "extends": ["github>DevGuyRash/.github:mend"]
 }
 ```
 
 If the onboarding PR suggests the generic organization preset, replace it with the hosted preset above. Check the first scan in the Mend dashboard, then verify the dashboard issue or a proposed update on GitHub. This is enough for proposals. [The hosted preset](mend.json) follows the [shared policy](renovate-config.json) on its default branch and lets Renovate rebase according to branch protection, conflicts and explicit requests. The shared hourly limit controls new PRs while held majors leave room for routine updates. Keep the default `renovate/` branch prefix, labels and disabled native automerge when using the [optional checked merger](#optional-checked-merges-for-external-repositories). Review local presets for conflicting automerge rules. No scanning workflow, personal token or shared runner secret is needed.
 
-[Mend Community Cloud](https://docs.mend.io/renovate/latest/mend-renovate-cloud) runs the scan within its own scheduling and resource limits. [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) still applies to your CI, merge jobs and builds. Repositories that depend on self-hosted post-upgrade commands need a compatible writer.
+[Mend Community Cloud](https://docs.mend.io/renovate/latest/mend-renovate-cloud) runs the scan within its own scheduling and resource limits. [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) still applies to your CI, merge jobs and builds. For derived files, use [verified metadata generation](generation.md) with hosted Renovate. For other native post-upgrade commands retain the central runner.
 
 #### Automatic PRs without a stored token
 
@@ -58,7 +58,7 @@ permissions:
   checks: read
 jobs:
   renovate:
-    uses: FutureDevGuys/.github/.github/workflows/renovate-repository-pr.yml@main
+    uses: DevGuyRash/.github/.github/workflows/renovate-repository-pr.yml@main
 ```
 
 The default only proposes updates. For checked merges in the same file, add the following under `uses` at the same indentation. Replace `verify` with the exact GitHub Actions check name. Run manually on the default branch first. Remove `dry-run: true` to enable writes for both jobs. See [merge requirements](#optional-checked-merges-for-external-repositories) before enabling this option.
@@ -89,7 +89,7 @@ permissions:
   pull-requests: read
 jobs:
   renovate:
-    uses: FutureDevGuys/.github/.github/workflows/renovate-repository.yml@FULL_COMMIT_SHA
+    uses: DevGuyRash/.github/.github/workflows/renovate-repository.yml@FULL_COMMIT_SHA
 ```
 
 The default preview uses the caller's read-only GitHub token and reports aggregate counts. For PRs with a dedicated bot, add `with: {dry-run: false}` and map `secrets: {RENOVATE_TOKEN: "${{ secrets.RENOVATE_TOKEN }}"}` on the calling job. Use [a bot credential scoped to that repository](https://docs.renovatebot.com/modules/platform/github/) with workflow access if updating Actions. Use trusted triggers on the default branch and only one writer per repository. Never pass inherited secrets.
@@ -120,7 +120,7 @@ jobs:
       pull-requests: write
       checks: read
       statuses: read
-    uses: FutureDevGuys/.github/.github/workflows/automerge-repository.yml@main
+    uses: DevGuyRash/.github/.github/workflows/automerge-repository.yml@main
     with:
       required-check: verify
       trusted-bot-id: '29139614' # renovate[bot]
@@ -137,9 +137,9 @@ The job returns `merged-sha` only after verifying the squash commit and its pare
 
 #### Opt in to checked majors and workflow pins
 
-For projects with representative CI, replace `github>FutureDevGuys/.github:mend` with `github>FutureDevGuys/.github:mend-majors`. This changes the default for new major updates and applies a three-day release age gate. The App labels them `checked-major` and the same merger evaluates them. Replacements and project-specific `manual-review` rules still require approval. Existing review holds survive the switch. Keep explicit holds on dependencies that need migrations or integration tests your CI doesn't run.
+For projects with representative CI, replace `github>DevGuyRash/.github:mend` with `github>DevGuyRash/.github:mend-majors`. This changes the default for new major updates and applies a three-day release age gate. The App labels them `checked-major` and the same merger evaluates them. Replacements and project-specific `manual-review` rules still require approval. Existing review holds survive the switch. Keep explicit holds on dependencies that need migrations or integration tests your CI doesn't run.
 
-For the Actions or central writer, add `github>FutureDevGuys/.github:checked-majors` to the repository's `extends` list alongside its existing policy. This is the same opt-in used by `mend-majors`. A named required check must be configured for unattended majors. Projects without one keep the approval gate. The built-in Actions writer still excludes workflow files.
+For the Actions or central writer, add `github>DevGuyRash/.github:checked-majors` to the repository's `extends` list alongside its existing policy. This is the same opt-in used by `mend-majors`. A named required check must be configured for unattended majors. Projects without one keep the approval gate. The built-in Actions writer still excludes workflow files.
 
 Independently, set `workflow-pin-check: check.yml` alongside `trusted-bot-id: '29139614'` in the example above. Preview first. Use your PR workflow filename. The merger checks the full files at both commits. Every new pin must also change in that PR workflow, which keeps release-only pins out of unattended merges. It accepts only version changes in existing workflow files, either newer numeric Ubuntu runners such as `runs-on: ubuntu-26.04` or already pinned `actions/*` steps using a full SHA and numeric tag comment such as `# v7`. The new digest must resolve from that tag. A moved tag, other owner, reusable workflow reference, mixed file change or edit to commands or permissions prevents automatic merging. A `workflow_merge_denied` result means GitHub refused the merge. Review repository permissions before trying again. Ensure the required check exercises the affected versions. A successful test job alone cannot validate every deployment job.
 
@@ -154,6 +154,8 @@ Use normal Compose syntax: `image: vendor/application:latest@sha256:<current-dig
 The shared regex manager supports `# renovate: datasource=github-releases depName=owner/repo` followed by a YAML field such as `my_tool_version: "v1.2.3"`. Field names end in `_version` or `_VERSION`; this is for versions not already understood by a native manager. It does not turn arbitrary Compose comments into policy directives.
 
 ### Optional repository-owned hooks
+
+The [hosted generation workflow](generation.md) covers deterministic Python renderers. The optional central runner retains its encrypted cache, scoped credentials, recovery dispatches and native hooks. Both central schedules require `RENOVATE_CENTRAL_ENABLED=true` on an organization controller configured with the matching organization policy and credentials. Leave it unset on the personal library. Disable the other writer and drain its runs before switching.
 
 Native `postUpgradeTasks` are opt-in. The shared runtime permits only a fixed Python command form that verifies a repo-owned script's SHA-256 before execution, clears its inherited environment, and supplies one literal argument. The approved relative path, hash, argument, and output `fileFilters` live in that repository's `renovate.json`, and must be updated alongside its script. The command-pattern contract is tested in `.github/tests/test_dependency_pipeline.py`. This is a source-integrity and credential-environment boundary, not a sandbox for untrusted repository owners. Do not enable arbitrary shell commands in the shared runner.
 
@@ -201,7 +203,9 @@ default to explicit repositories, not broad token autodiscovery.
 
 ## Execution policy
 
-Renovate runs every six hours at minute 17; the merge recovery sweep runs hourly at minute 37. Both support `workflow_dispatch` from this repository's `main`. These remain the only automatically triggered custom workflows. Security and owner-specific CI remain subject to their separately declared policy.
+The personal library uses Mend and runs validation on PRs and main. Its checked merger follows successful Renovate PR checks and retries daily. Only verified official Actions or Ubuntu pins exercised by the validation workflow qualify for automatic workflow changes. Review image updates and uncovered workflow changes manually.
+
+To resume central scans, use an active organization policy repository. If restoring an archive, unarchive it first. Update the organization and trusted identity in `.github/automerge-policy.json`, the marker owner in the resolver and marker callers, and confirm the matching shared preset. Configure the required Actions secrets, then verify inventory, hook permissions and recovery with disposable data. Stop the old writer, drain its runs and enable the two central workflows and `RENOVATE_CENTRAL_ENABLED`. Run a full preview and check its targets before the next scheduled scan. The enabled organization controller scans every six hours at minute 17 and recovers merges hourly at minute 37. Keep the personal copy's central jobs disabled.
 
 Both runners derive adopters from exact default-branch commits and the same minimal marker. Ambiguous identities, unreadable or partial inventory, and malformed present markers fail closed. The merge workflow derives its repository identities from that receipt; optional identity assertions follow immutable repository IDs through renames. The policy owner is included implicitly.
 

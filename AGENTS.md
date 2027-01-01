@@ -1,18 +1,15 @@
-# FutureDevGuys organization automation policy
+# Shared dependency automation
 
 ## Authority and scope
 
-This repository owns shared GitHub dependency automation and reusable security
-workflows for the `FutureDevGuys` organization. Organization adoption callers are markers only. External repositories may use the single-repository Renovate workflows with their own permissions. The shared default and runner live here; repository-specific dependency policy and native post-upgrade tasks belong in each repository's Renovate configuration. Do not add workload paths, package exceptions, repository-name lists, or owner-script hashes to the central runtime.
+This repository hosts shared GitHub dependency automation and reusable security
+workflows. The personal library uses Mend. Keep the optional organization controller disabled here. Organization adoption callers are markers only. External repositories may use the single-repository Renovate workflows with their own permissions. The shared default and runner live here; repository-specific dependency policy and native post-upgrade tasks belong in each consumer. Do not add workload paths, package exceptions, repository-name lists, or owner-script hashes to the central runtime.
 
-Renovate and automerge are the only custom workflows that MAY have automatic
-triggers. Both SHALL retain a schedule and `workflow_dispatch`. Security and
-other custom workflows SHALL be `workflow_dispatch`-only or
-`workflow_call`-only.
+Renovate validation and checked merging may run automatically. Keep schedules and manual dispatch on the optional central runner and merger. Security and other custom workflows remain manual or reusable only.
 
 ## Dependency automation adoption
 
-Check existing Renovate writers first. [Use Mend by default](README.md#choosing-a-renovate-writer) for new personal and organization projects. Use the exact marker below for central enrollment only. Keep one writer and preserve existing central coverage until an explicit migration. Use checked-majors, mend-majors or workflow-pin-check only with owner opt-in and CI covering those updates. Preserve existing review holds when migrating. For Actions proposals use the single caller and supply the exact CI check only when the owner opts into merging. Keep a scheduled retry and verify a dry run on the default branch. Preserve project-specific policy in the caller and keep the organization inventory and automation credentials out of external jobs.
+Check existing Renovate writers first. [Use Mend by default](README.md#choosing-a-renovate-writer) for new personal and organization projects. Use the exact marker below for central enrollment only. Keep one writer and preserve existing central coverage until an explicit migration. For generated metadata follow [the generation contract](generation.md) and verify both signed commits before enabling writes. Use checked-majors, mend-majors or workflow-pin-check only with owner opt-in and CI covering those updates. Preserve existing review holds when migrating. For Actions proposals use the single caller and supply the exact CI check only when the owner opts into merging. Keep a scheduled retry and verify a dry run on the default branch. Preserve project-specific policy in the caller and keep the organization inventory and automation credentials out of external jobs.
 
 A central repository opts in through the byte-exact
 `.github/workflows/dependency-automation.yml` contract rendered and validated by

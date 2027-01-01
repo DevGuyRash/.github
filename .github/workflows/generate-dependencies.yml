@@ -1,0 +1,71 @@
+name: Generate dependency metadata
+on:
+  workflow_call:
+    inputs:
+      validation-workflow:
+        type: string
+        required: true
+        description: Filename of this caller with workflow_dispatch on the generated branch
+      dry-run:
+        type: boolean
+        default: true
+    outputs:
+      ready:
+        description: The current head already has exactly the generated files
+        value: ${{ jobs.publish.outputs.ready }}
+permissions: {}
+jobs:
+  render:
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      startsWith(github.ref, 'refs/heads/renovate/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      generated: ${{ steps.generate.outputs.generated }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ fromJSON(toJSON(job)).workflow_repository }}
+          ref: ${{ fromJSON(toJSON(job)).workflow_sha || 'refs/invalid/missing-sha' }}
+          persist-credentials: false
+          path: library
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 3
+          persist-credentials: false
+          path: candidate
+      - name: Install the shared YAML parser
+        run: |
+          python3 -m venv "$RUNNER_TEMP/generator"
+          "$RUNNER_TEMP/generator/bin/python" -m pip install --only-binary=:all: --no-deps PyYAML==6.0.5
+      - id: generate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '"$RUNNER_TEMP/generator/bin/python" library/.github/scripts/generate_dependencies.py render'
+
+  publish:
+    needs: render
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: write
+    outputs:
+      ready: ${{ steps.apply.outputs.ready }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ fromJSON(toJSON(job)).workflow_repository }}
+          ref: ${{ fromJSON(toJSON(job)).workflow_sha || 'refs/invalid/missing-sha' }}
+          persist-credentials: false
+      - id: apply
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW: ${{ inputs.dry-run }}
+          GENERATED: ${{ needs.render.outputs.generated }}
+          VALIDATION_WORKFLOW: ${{ inputs.validation-workflow }}
+        run: python3 .github/scripts/generate_dependencies.py publish

@@ -15,7 +15,7 @@ const preset = name => JSON.parse(readFileSync(new URL("../../" + name + ".json"
 const defaults = preset("renovate-config").packageRules;
 const checked = preset("checked-majors");
 assert.deepEqual(preset("mend-majors").extends, [
-  "github>FutureDevGuys/.github:mend", "github>FutureDevGuys/.github:checked-majors",
+  "github>DevGuyRash/.github:mend", "github>DevGuyRash/.github:checked-majors",
 ]);
 for (const optedIn of [false, true]) {
   for (const updateType of ["major", "replacement"]) {

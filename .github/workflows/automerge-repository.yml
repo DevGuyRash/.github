@@ -11,6 +11,10 @@ on:
         description: GitHub user ID of the one trusted writer bot (defaults to GitHub Actions)
         type: string
         default: '41898282'
+      generation-check:
+        description: Exact publish check from the optional metadata generator, e.g. generate / publish
+        type: string
+        default: ""
       workflow-pin-check:
         description: PR workflow filename that must also update every proposed Action or runner pin
         type: string
@@ -39,7 +43,8 @@ jobs:
     if: >-
       github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'workflow_run' &&
-       github.event.workflow_run.event == 'pull_request' &&
+       ((inputs.generation-check == '' && github.event.workflow_run.event == 'pull_request') ||
+        (inputs.generation-check != '' && contains(fromJSON('["push","workflow_dispatch"]'), github.event.workflow_run.event))) &&
        github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_repository.id == github.event.repository.id &&
        startsWith(github.event.workflow_run.head_branch, 'renovate/'))
@@ -51,7 +56,7 @@ jobs:
       - name: Check out only the reviewed shared implementation
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          repository: FutureDevGuys/.github
+          repository: ${{ fromJSON(toJSON(job)).workflow_repository }}
           ref: ${{ fromJSON(toJSON(job)).workflow_sha || 'refs/invalid/missing-sha' }}
           persist-credentials: false
 
@@ -61,6 +66,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TRUSTED_BOT_ID: ${{ inputs.trusted-bot-id }}
           WORKFLOW_PIN_CHECK: ${{ inputs.workflow-pin-check }}
+          GENERATION_CHECK: ${{ inputs.generation-check }}
           REQUIRED_CHECK: ${{ inputs.required-check }}
           DRY_RUN: ${{ inputs.dry-run }}
         run: python3 .github/scripts/automerge_repository.py

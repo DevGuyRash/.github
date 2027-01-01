@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   trivy:
-    uses: FutureDevGuys/.github/.github/workflows/security-scan.yml@1111111111111111111111111111111111111111
+    uses: DevGuyRash/.github/.github/workflows/security-scan.yml@1111111111111111111111111111111111111111
     with:
       workflow_revision: "1111111111111111111111111111111111111111"
     permissions:

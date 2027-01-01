@@ -197,7 +197,7 @@ class Sweep:
             # rejects any truncated comparison against the PR's changed_files.
             files = comparison["files"] if self.caller else api.pages(f"{prefix}/pulls/{number}/files")
             if self.caller:
-                needs_approval = self.caller.review_required(api, pr, commits, files) or needs_approval
+                needs_approval = self.caller.review_required(api, pr, commits, files, base) or needs_approval
             refresh = evaluate_refresh_candidate(repository=repository, policy=self.policy, pull_request=normalized, commits=commits, changed_files=files, comparison=comparison, current_base_sha=base)
             if refresh["action"] == "block":
                 if refresh["reason"] in {"comparison_evidence_stale", "protected_caller_changed", "refresh_committer_protected_change"}:
@@ -242,6 +242,9 @@ class Sweep:
                     self.record(repository, number, "pending", "refresh_in_progress")
                     return
                 continue
+            if self.caller and self.caller.generation and commits[0]["parents"][0]["sha"] != base:
+                self.request_rebuild(repository, pr, "stale_proposal")
+                return
             if self.caller and self.merged_sha:
                 return  # Only queue stale branches once a caller has a build target.
             if needs_approval and not check_approval_first and not human_approved(api, repository, pr, users_only=bool(self.caller)):
@@ -259,7 +262,7 @@ class Sweep:
             current_base = api.api(f"{prefix}/commits/{quote(default_branch, safe='')}")["sha"]
             if authorization_surface(current) != authorization_surface(pr) or current_base != base:
                 continue
-            if self.caller and self.caller.review_required(api, current, commits, files):
+            if self.caller and self.caller.review_required(api, current, commits, files, base):
                 needs_approval = True
             if needs_approval and not human_approved(api, repository, current, users_only=bool(self.caller)):
                 self.record(repository, number, "human", "approval_required")
@@ -308,6 +311,11 @@ class Sweep:
             latest_base = api.api(f"{prefix}/commits/{quote(default_branch, safe='')}")["sha"]
             merged_comparison = api.api(f"{prefix}/compare/{merge_sha}...{latest_base}")
             verified = evaluate_merge_postcondition(authorized_head_sha=head, authorized_base_sha=base, current_base_sha=latest_base, pull_request=normalized_pr(merged), merge_commit=merged_commit, comparison=merged_comparison, default_branch=default_branch)
+            if self.caller and self.caller.generation:
+                tree = commits[-1]["commit"]["tree"]["sha"]
+                if not SHA.fullmatch(tree) or merged_commit["commit"]["tree"]["sha"] != tree:
+                    self.record(repository, number, "blocked", "merge_postcondition_unknown")
+                    return
             if not verified["verified"]:
                 self.record(repository, number, "blocked", "merge_postcondition_unknown")
                 return
