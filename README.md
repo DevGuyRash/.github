@@ -40,6 +40,12 @@ If the onboarding PR suggests the generic organization preset, replace it with t
 
 [Mend Community Cloud](https://docs.mend.io/renovate/latest/mend-renovate-cloud) runs the scan within its own scheduling and resource limits. [GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions) still applies to your CI, merge jobs and builds. For derived files, use [verified metadata generation](generation.md) with hosted Renovate. For other native post-upgrade commands retain the central runner.
 
+#### Switching back to Actions
+
+Stop Mend for that repository and drain active work first. Save the hosted configuration for rollback. Remove the `mend` or `mend-majors` entry from the consumer’s `extends` while preserving local managers, groups, exclusions and review rules. Both Actions writers load the base policy themselves. The pinned 44.14.7 runner predates relative references inside hosted presets. Keep an approved major-update opt-in with an explicit `github>DevGuyRash/.github:checked-majors` entry.
+
+Select one Actions writer and its matching merge identity. Use the central controller for native hooks and encrypted recovery. Restore the reviewed hook configuration only on a runner with the matching command allowlist. Disable any hosted generation caller before enabling native hooks. Verify a full dry run, generated files and the signed bot identity before enabling the matching merge sweep. To return to Mend, drain the runner, remove central enrollment and native hooks, restore the hosted preset and verify the first current proposal before enabling merges.
+
 #### Automatic PRs without a stored token
 
 Save this file as `.github/workflows/dependencies.yml` on the default branch. Enable Issues for the dashboard and **Settings → Actions → General → Allow GitHub Actions to create and approve pull requests** if your organization allows it. No local Renovate config or custom bot is required.
