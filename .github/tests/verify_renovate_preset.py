@@ -36,6 +36,54 @@ class PresetIntegration(unittest.TestCase):
         subprocess.run(["node", Path(__file__).with_name("verify_major_labels.mjs"), shutil.which("renovate")],
                        check=True, timeout=60)
 
+    def test_cargo_git_revisions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory)
+            root, upstream = home / "workspace", home / "upstream"
+            upstream.mkdir()
+            (root / ".cargo").mkdir(parents=True)
+            env = {"PATH": os.environ["PATH"], "HOME": directory, "GIT_CONFIG_NOSYSTEM": "1",
+                   "TMPDIR": directory, "RENOVATE_CACHE_DIR": str(home / "cache"),
+                   "LOG_LEVEL": "debug", "LOG_FORMAT": "json"}
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=upstream, env=env, text=True).strip()
+
+            git("init", "-q", "-b", "main")
+            git("config", "user.name", "Fixture")
+            git("config", "user.email", "fixture@example.invalid")
+            git("commit", "-q", "--allow-empty", "-m", "original")
+            old = git("rev-parse", "HEAD")
+            git("commit", "-q", "--allow-empty", "-m", "next")
+            new = git("rev-parse", "HEAD")
+            source = "https://example.invalid/crates"
+            git("config", "--global", f"url.{upstream.as_uri()}.insteadOf", source)
+            index = "sparse+https://index.crates.io:443/"
+            (root / ".cargo/config.toml").write_text(
+                '[source.crates-io]\nreplace-with = "mirror"\n[source.mirror]\nregistry = "' + index + '"\n')
+            names = ["one", "two", "three", "four"]
+            (root / "Cargo.toml").write_text(
+                '[workspace]\nmembers = []\n[workspace.dependencies]\nregular = "1.0.0"\n' +
+                "".join(f'{name} = {{ git = "{source}", rev = "{old}" }}\n' for name in names))
+            config = json.loads((ROOT / "renovate-config.json").read_text())
+            config["enabledManagers"] = ["cargo"]
+            config["packageRules"].extend([
+                {"matchDatasources": ["git-refs"], "groupName": "Same revision", "minimumGroupSize": 4},
+                {"matchDatasources": ["crate"], "enabled": False},
+            ])
+            (root / "renovate.json").write_text(json.dumps(config))
+            result = subprocess.run(["renovate", "--platform=local", "--dry-run=lookup"], cwd=root,
+                                    env=env, text=True, capture_output=True, check=True, timeout=90)
+        logs = [json.loads(line) for line in result.stdout.splitlines() if line.startswith("{")]
+        self.assertFalse([row["msg"] for row in logs if "Custom registries" in row["msg"]])
+        manifest, = [row["config"]["cargo"][0] for row in logs if row["msg"] == "packageFiles with updates"]
+        deps = {dep["depName"]: dep for dep in manifest["deps"]}
+        self.assertEqual(deps["regular"]["registryUrls"], [index])
+        for name in names:
+            update, = deps[name]["updates"]
+            self.assertEqual(update["newDigest"], new)
+            self.assertEqual(update["branchName"], "renovate/same-revision")
+
     def test_grouping(self):
         image = subprocess.check_output(
             ["yq", "-er", ".env.RENOVATE_IMAGE", ROOT / ".github/workflows/renovate.yml"], text=True,
