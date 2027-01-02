@@ -19,6 +19,14 @@ on:
         description: PR workflow filename that must also update every proposed Action or runner pin
         type: string
         default: ""
+      major-checks:
+        description: JSON mapping of file globs to required Actions check names for checked majors
+        type: string
+        default: ""
+      runtime-tests:
+        description: JSON mapping of validation job IDs to test steps for verified setup runtime majors
+        type: string
+        default: ""
       dry-run:
         description: Evaluate without merging or requesting a rebase
         type: boolean
@@ -28,13 +36,8 @@ on:
         description: Verified squash commit, empty when nothing merged
         value: ${{ jobs.sweep.outputs.merged-sha }}
 
-permissions:
-  contents: write
-  issues: write
-  pull-requests: write
-  checks: read
-  statuses: read
-
+# Inherit the invoking job's explicit scope. Only runtime-tests callers
+# grant actions: read for the workflow run and step evidence.
 jobs:
   sweep:
     concurrency:
@@ -66,6 +69,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TRUSTED_BOT_ID: ${{ inputs.trusted-bot-id }}
           WORKFLOW_PIN_CHECK: ${{ inputs.workflow-pin-check }}
+          MAJOR_CHECKS: ${{ inputs.major-checks }}
+          RUNTIME_TESTS: ${{ inputs.runtime-tests }}
           GENERATION_CHECK: ${{ inputs.generation-check }}
           REQUIRED_CHECK: ${{ inputs.required-check }}
           DRY_RUN: ${{ inputs.dry-run }}
