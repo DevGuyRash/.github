@@ -1,0 +1,22 @@
+name: Select optional dependency tests
+description: Select test suites for a Renovate pull request or run all suites when uncertain
+inputs:
+  suites:
+    description: JSON mapping of file patterns to lists of optional suite names
+    required: true
+outputs:
+  selected:
+    description: JSON array of suites to run
+    value: ${{ steps.select.outputs.selected }}
+  full:
+    description: True when all tests should run
+    value: ${{ steps.select.outputs.full }}
+runs:
+  using: composite
+  steps:
+    - id: select
+      shell: bash
+      env:
+        SUITES: ${{ inputs.suites }}
+        ACTION_DIR: ${{ github.action_path }}
+      run: python3 -IB "$ACTION_DIR/select_tests.py"

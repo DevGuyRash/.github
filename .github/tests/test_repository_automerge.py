@@ -124,6 +124,8 @@ class RepositoryMergeTests(unittest.TestCase):
         self.assertIn("github.event_name == 'schedule'", job["if"])
         inputs = shared["on"]["workflow_call"]["inputs"]
         self.assertEqual(inputs["trusted-bot-id"]["default"], "41898282")
+        self.assertEqual(inputs["rebase-limit"]["default"], 0)
+        self.assertEqual(job["steps"][-1]["env"]["REBASE_LIMIT"], "${{ inputs.rebase-limit }}")
         self.assertFalse(inputs["workflow-pin-check"]["default"])
         self.assertNotIn("permissions", shared)
         self.assertNotIn("permissions", job)
@@ -254,7 +256,8 @@ class RepositoryMergeTests(unittest.TestCase):
             name="project[bot]", email="1234+project[bot]@users.noreply.github.com")
         self.assertIn("merge_verified", self.invoke())
 
-    def test_scheduled_sweep_merges_one_then_queues_two_newly_stale_heads(self):
+    def scheduled_proposals(self, *, limit=0, priority=False, preview=False, held=False):
+        self.env.update(REBASE_LIMIT=str(limit), DRY_RUN=json.dumps(preview))
         self.env.update(GITHUB_EVENT_NAME="schedule")
         proposals = [self.api, CallerAPI(), CallerAPI()]
         for number, proposal in enumerate(proposals[1:], 2):
@@ -262,6 +265,11 @@ class RepositoryMergeTests(unittest.TestCase):
             proposal.head = proposal.pr["head"]["sha"] = str(number) * 40
             proposal.commits[0]["sha"] = proposal.head
             proposal.behind = True
+
+        if held:
+            proposals[1].pr["labels"].append({"name":"manual-review"})
+        if priority:
+            proposals[-1].pr["labels"].append({"name": "priority-update"})
 
         def pages(path):
             if "/pulls?" in path:
@@ -280,7 +288,49 @@ class RepositoryMergeTests(unittest.TestCase):
             return request(path, method, data)
 
         with patch.object(self.api, "api", side_effect=route), patch.object(self.api, "pages", side_effect=pages):
-            self.assertIn("merge_verified", self.invoke())
+            result = self.invoke()
+        return proposals, result
+
+    def test_limited_rebases_keep_priority_and_holds(self):
+        proposals, result = self.scheduled_proposals(limit=1)
+        self.assertIn("rebase_deferred", result)
+        self.assertIn("merge_verified", result)
+        self.assertFalse(any(op[0] == "POST" for op in proposals[-1].operations))
+        self.api = CallerAPI()
+        proposals, result = self.scheduled_proposals(limit=1, priority=True)
+        self.assertNotIn("rebase_deferred", result)
+        self.assertEqual(sum(op[0] == "POST" for p in proposals for op in p.operations), 2)
+        self.api = CallerAPI()
+        self.api.pr["labels"].extend([{"name":"priority-update"}, {"name":"do-not-merge"}])
+        self.assertIn("explicit_hold", self.invoke())
+
+    def test_held_branch_does_not_spend_the_last_rebase_before_routine_updates(self):
+        proposals, result = self.scheduled_proposals(limit=1, held=True)
+        self.assertIn("rebase_deferred", result)
+        self.assertFalse(any(op[0] == "POST" for op in proposals[1].operations))
+        self.assertTrue(any(op[0] == "POST" for op in proposals[2].operations))
+
+    def test_limited_ci_events_defer_routine_refreshes_but_preserve_priority(self):
+        self.api.behind = True
+        self.api.pr["base"]["sha"] = "9" * 40
+        self.env.update(REBASE_LIMIT="1")
+        for _ in range(2):
+            self.assertIn("rebase_deferred", self.invoke())
+        self.assert_no_writes()
+        self.api.pr["labels"].append({"name":"priority-update"})
+        self.invoke()
+        self.assertEqual([op[0] for op in self.api.operations if op[0] != "GET"], ["POST"])
+        self.assertIn("rebase_pending", self.invoke())
+
+    def test_limited_rebases_preview(self):
+        proposals, result = self.scheduled_proposals(limit=1, preview=True)
+        self.assertIn("rebase_deferred", result)
+        self.assertIn("would_request_rebase", result)
+        self.assertTrue(all(op[0] == "GET" for p in proposals for op in p.operations))
+
+    def test_scheduled_sweep_merges_one_then_queues_two_newly_stale_heads(self):
+        proposals, result = self.scheduled_proposals()
+        self.assertIn("merge_verified", result)
         self.assertEqual(self.output.read_text(), f"merged-sha={self.api.merge}\n")
         writes = [(method, data) for p in proposals for method, _, data in p.operations if method != "GET"]
         self.assertEqual(writes, [("PUT", {"sha": self.api.head, "merge_method": "squash"}),

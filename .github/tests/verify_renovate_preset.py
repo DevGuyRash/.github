@@ -27,9 +27,10 @@ class PresetIntegration(unittest.TestCase):
                 target.write_text(json.dumps(preset(now + first*day, now + last*day)))
                 policies.append(target)
             subprocess.run(["node", Path(__file__).with_name("verify_merge_modes.mjs"),
-                            shutil.which("renovate"), *policies], check=True, timeout=60)
+                            shutil.which("renovate"), *policies], check=True, timeout=60, env=dict(os.environ, TZ="UTC"))
             subprocess.run(["renovate-config-validator", "--strict", "--no-global", "mend-checked.json",
-                            "mend-native.json", "mend-adaptive.json", *policies], cwd=ROOT, check=True, timeout=60)
+                            "mend-native.json", "mend-adaptive.json", "mend-extra.json", "balanced.json",
+                            "economical.json", "immediate.json", "minimal.json", *policies], cwd=ROOT, check=True, timeout=60)
 
     def test_major_labels(self):
         subprocess.run(["node", Path(__file__).with_name("verify_major_labels.mjs"), shutil.which("renovate")],

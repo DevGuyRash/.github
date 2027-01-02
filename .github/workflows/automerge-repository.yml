@@ -27,6 +27,10 @@ on:
         description: JSON mapping of validation job IDs to test steps for verified setup runtime majors
         type: string
         default: ""
+      rebase-limit:
+        description: Maximum new routine rebase requests per sweep (zero preserves unlimited requests)
+        type: number
+        default: 0
       dry-run:
         description: Evaluate without merging or requesting a rebase
         type: boolean
@@ -74,5 +78,6 @@ jobs:
           RUNTIME_TESTS: ${{ inputs.runtime-tests }}
           GENERATION_CHECK: ${{ inputs.generation-check }}
           REQUIRED_CHECK: ${{ inputs.required-check }}
+          REBASE_LIMIT: ${{ inputs.rebase-limit }}
           DRY_RUN: ${{ inputs.dry-run }}
         run: python3 .github/scripts/automerge_repository.py

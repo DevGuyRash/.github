@@ -1,0 +1,24 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Batch routine updates weekly. Priority and security updates remain independent.",
+  "extends": [
+    "./balanced"
+  ],
+  "packageRules": [
+    {
+      "matchUpdateTypes": [
+        "patch",
+        "minor",
+        "digest",
+        "pinDigest"
+      ],
+      "matchJsonata": [
+        "$not(isVulnerabilityAlert = true or isRemediation = true or 'priority-update' in addLabels)"
+      ],
+      "schedule": [
+        "* 0-5 * * 1"
+      ],
+      "updateNotScheduled": false
+    }
+  ]
+}

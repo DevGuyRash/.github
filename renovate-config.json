@@ -173,10 +173,28 @@
     },
     {
       "description": "Always require approval for replacements.",
-      "matchUpdateTypes": ["replacement"],
+      "matchUpdateTypes": [
+        "replacement"
+      ],
       "automerge": false,
-      "addLabels": ["automerge-candidate", "manual-review"],
+      "addLabels": [
+        "automerge-candidate",
+        "manual-review"
+      ],
       "minimumReleaseAge": null
+    },
+    {
+      "description": "Prioritize caller-marked packages without relaxing merge or release-age requirements.",
+      "matchJsonata": [
+        "'priority-update' in addLabels"
+      ],
+      "schedule": [
+        "at any time"
+      ],
+      "updateNotScheduled": true,
+      "prPriority": 100,
+      "groupName": null,
+      "groupSlug": null
     },
     {
       "description": "Do not apply release-age gates to immutable digest and digest-pin updates.",

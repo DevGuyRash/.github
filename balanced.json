@@ -1,0 +1,91 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Batch routine updates daily by manifest. Check minors twice a week and development libraries weekly.",
+  "extends": [
+    "./immediate"
+  ],
+  "packageRules": [
+    {
+      "description": "Drop the generic batch before re-evaluating late package approval rules.",
+      "matchJsonata": [
+        "dependencyDashboardApproval = true and $type(groupName) = 'string' and $contains(groupName, 'updates in {{{replace')"
+      ],
+      "groupName": null,
+      "groupSlug": null
+    },
+    {
+      "matchUpdateTypes": [
+        "patch",
+        "minor",
+        "digest",
+        "pinDigest"
+      ],
+      "matchJsonata": [
+        "$not(isVulnerabilityAlert = true or isRemediation = true or 'priority-update' in addLabels)"
+      ],
+      "schedule": [
+        "* 0-5 * * *"
+      ],
+      "updateNotScheduled": false
+    },
+    {
+      "matchUpdateTypes": [
+        "minor"
+      ],
+      "matchJsonata": [
+        "$not(isVulnerabilityAlert = true or isRemediation = true or 'priority-update' in addLabels)"
+      ],
+      "schedule": [
+        "* 0-5 * * 1,4"
+      ],
+      "updateNotScheduled": false
+    },
+    {
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "matchJsonata": [
+        "$not(isVulnerabilityAlert = true or isRemediation = true or 'priority-update' in addLabels)"
+      ],
+      "schedule": [
+        "* 0-5 * * 1"
+      ],
+      "updateNotScheduled": false,
+      "matchManagers": [
+        "npm",
+        "composer"
+      ],
+      "matchDepTypes": [
+        "devDependencies",
+        "require-dev"
+      ]
+    },
+    {
+      "matchManagers": [
+        "docker-compose",
+        "dockerfile",
+        "cargo",
+        "composer",
+        "npm",
+        "pip_requirements",
+        "pep621",
+        "poetry"
+      ],
+      "matchUpdateTypes": [
+        "patch",
+        "minor",
+        "digest",
+        "pinDigest"
+      ],
+      "matchJsonata": [
+        "$not(isVulnerabilityAlert = true or isRemediation = true or 'priority-update' in addLabels) and $not(isBreaking = true) and $not(dependencyDashboardApproval = true) and $not($boolean(groupName)) and $not($boolean(groupSlug)) and $distinct(labels) = ['renovate'] and $distinct(addLabels) = ['automerge-candidate'] and (updateType in ['patch', 'minor'] or datasource = 'docker')"
+      ],
+      "groupName": "{{{manager}}} {{{depType}}} {{{updateType}}} updates in {{{replace \"/\" \" / \" packageFile}}}{{#unless (and (equals (toJSON (distinct labels)) '[\"renovate\"]') (equals (toJSON (distinct addLabels)) '[\"automerge-candidate\"]'))}} for {{{depName}}}{{/unless}}"
+    }
+  ],
+  "pinDigest": {
+    "groupName": null,
+    "groupSlug": null
+  }
+}
