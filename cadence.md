@@ -13,7 +13,7 @@ Start with [hosted Renovate](README.md#hosted-renovate-on-mend). One line in `re
 | `economical` | Monday and Thursday | Monday | Monday |
 | `minimal` | Monday | Monday | Monday |
 
-Scheduled windows run from midnight through 05:59 UTC. Set `timezone` to a local IANA zone if needed. These windows gate proposals. Mend controls scan frequency. Existing age checks, PR limits, maintainer holds and base-branch requirements still apply. The daily and weekly rules cover patches, minors, digest updates and digest pins. Lockfile maintenance retains its own schedule. The shared limit of three new PRs per hour can push work into a later window. Majors and replacements keep their own policy. Recognized security fixes bypass the batch window.
+Scheduled windows run from midnight through 05:59 UTC. Set `timezone` to a local IANA zone if needed. These windows gate proposals. Mend controls scan frequency. Existing age checks, PR limits, maintainer holds and base-branch requirements still apply. The daily and weekly rules cover patches, minors, digest updates and digest pins. Lockfile maintenance retains its own schedule. The shared limit of three new PRs per hour can push work into a later window. Majors and replacements keep their own policy. Recognized security fixes bypass the batch window. The preset adds `priority-update` to eligible security PRs so the checked merger can refresh them even when the routine rebase allowance is exhausted.
 
 ## Keep selected updates fast
 

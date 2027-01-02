@@ -132,6 +132,8 @@ for (const [index, mode] of week.entries()) {
   assert.equal(priority.minimumReleaseAge, "3 days");
   assert.equal((await update(mode, {...image,updateType:"digest"}, fast)).minimumReleaseAge, null);
   const urgent = await update(mode, {...image, isVulnerabilityAlert:true});
+  assert.ok(prepareLabels(urgent).includes("priority-update"));
+  assert.ok(!prepareLabels(first).includes("priority-update"));
   const held = await update(mode, image, [{matchDepNames:["example"],addLabels:["manual-review"]}]);
   assert.ok(prepareLabels(held).includes("manual-review"));
   if (index) assert.notEqual(first.branchName, held.branchName);
@@ -222,3 +224,26 @@ const guarded = await assemble(["balanced"],"npm",[{packageFile:"package.json",
   [{matchPackageNames:["held"],dependencyDashboardApproval:true}]);
 assert.equal(guarded.length,2);
 assert.equal(guarded.find(g=>g.depName==="normal").dependencyDashboardApproval,false);
+
+// Apply Renovate's actual alert rules after local holds, as the GitHub platform does.
+const { detectVulnerabilityAlerts } = await load("workers/repository/init/vulnerability.js");
+platforms.get("fixture").getVulnerabilityAlerts = async () => [{
+  security_vulnerability: {
+    package: {ecosystem:"npm",name:"example"}, first_patched_version:{identifier:"4.1.5"}, severity:"high",
+  },
+  security_advisory: {identifiers:[],summary:"Test alert",severity:"high",references:[],ghsa_id:"test"},
+}];
+for (const profile of ["mend-majors","mend-adaptive"]) {
+  const modes = ["balanced", profile];
+  const config = modes.reduce((base, name) => mergeChildConfig(base, preset(name)), getConfig());
+  const alerts = await detectVulnerabilityAlerts({...config, packageRules:[]});
+  assert.equal(alerts.packageRules.length,1);
+  const security = await update(modes, {currentVersion:"4.1.4"}, [
+    {matchPackageNames:["example"],addLabels:["manual-review"]}, ...alerts.packageRules,
+  ]);
+  const labels = prepareLabels(security);
+  for (const label of ["automerge-candidate","manual-review","priority-update"]) assert.ok(labels.includes(label), label);
+  assert.equal(security.automerge,false);
+  assert.equal(security.groupName,null);
+  assert.ok(isScheduledNow(security,"schedule"));
+}

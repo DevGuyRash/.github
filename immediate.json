@@ -16,7 +16,8 @@
       "updateNotScheduled": true,
       "groupName": null,
       "groupSlug": null,
-      "prPriority": 100
+      "prPriority": 100,
+      "addLabels": ["priority-update"]
     }
   ]
 }
