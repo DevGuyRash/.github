@@ -1,0 +1,55 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Batch patches and digests twice a week and minors weekly.",
+  "extends": [
+    "./balanced"
+  ],
+  "packageRules": [
+    {
+      "matchUpdateTypes": [
+        "patch",
+        "digest",
+        "pinDigest"
+      ],
+      "matchJsonata": [
+        "$not(isVulnerabilityAlert = true or isRemediation = true or 'priority-update' in addLabels)"
+      ],
+      "schedule": [
+        "* 0-5 * * 1,4"
+      ],
+      "updateNotScheduled": false
+    },
+    {
+      "matchUpdateTypes": [
+        "minor"
+      ],
+      "matchJsonata": [
+        "$not(isVulnerabilityAlert = true or isRemediation = true or 'priority-update' in addLabels)"
+      ],
+      "schedule": [
+        "* 0-5 * * 1"
+      ],
+      "updateNotScheduled": false
+    },
+    {
+      "matchUpdateTypes": [
+        "patch"
+      ],
+      "matchJsonata": [
+        "$not(isVulnerabilityAlert = true or isRemediation = true or 'priority-update' in addLabels)"
+      ],
+      "schedule": [
+        "* 0-5 * * 1"
+      ],
+      "updateNotScheduled": false,
+      "matchManagers": [
+        "npm",
+        "composer"
+      ],
+      "matchDepTypes": [
+        "devDependencies",
+        "require-dev"
+      ]
+    }
+  ]
+}

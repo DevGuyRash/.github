@@ -147,10 +147,17 @@ class Sweep:
         self.records.append({"repository": repository, "pull_request": number, "outcome": outcome, "reason": reason})
 
     def request_rebuild(self, repository, pr, reason):
-        if self.caller and self.caller.dry_run:
-            self.record(repository, pr["number"], "preview", "would_request_rebase")
-            return
         labels = {label["name"] for label in pr.get("labels", [])}
+        if self.caller:
+            if "rebase" in labels:
+                self.record(repository, pr["number"], "pending", "rebase_pending")
+                return
+            if not self.caller.allow_rebase(pr):
+                self.record(repository, pr["number"], "pending", "rebase_deferred")
+                return
+            if self.caller.dry_run:
+                self.record(repository, pr["number"], "preview", "would_request_rebase")
+                return
         if "rebase" not in labels:
             self.api.api(f"repos/{repository}/issues/{pr['number']}/labels", "POST", {"labels": ["rebase"]})
             self.recovery.add(repository)

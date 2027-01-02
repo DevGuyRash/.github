@@ -1,0 +1,22 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Use hosted Renovate on every scan, with support for priority overrides.",
+  "extends": [
+    "./mend"
+  ],
+  "packageRules": [
+    {
+      "description": "Keep security fixes out of routine batches.",
+      "matchJsonata": [
+        "isVulnerabilityAlert = true or isRemediation = true"
+      ],
+      "schedule": [
+        "at any time"
+      ],
+      "updateNotScheduled": true,
+      "groupName": null,
+      "groupSlug": null,
+      "prPriority": 100
+    }
+  ]
+}

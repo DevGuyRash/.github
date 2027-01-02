@@ -20,6 +20,10 @@ class Caller:
         self.repo = repo
         self.branch = repo["default_branch"]
         self.dry_run = dry_run
+        self.rebase_limit = int(os.environ.get("REBASE_LIMIT", "0"))
+        if self.rebase_limit < 0:
+            raise ValueError("invalid rebase limit")
+        self.rebases = 0
         self.target = None
         self.workflow = os.getenv("WORKFLOW_PIN_CHECK", "")
         self.major_checks = mapping(os.getenv("MAJOR_CHECKS"), lists=True)
@@ -85,6 +89,18 @@ class Caller:
                 and pr["base"]["repo"]["id"] == self.repo["id"]
                 and (self.target is None or pr["head"]["sha"] == self.target)
                 and LABELS <= {label["name"] for label in pr["labels"]})
+
+    @staticmethod
+    def priority(pr):
+        return any(label["name"] == "priority-update" for label in pr["labels"])
+
+    def allow_rebase(self, pr):
+        if self.priority(pr) or not self.rebase_limit:
+            return True
+        if self.target or self.rebases >= self.rebase_limit:
+            return False
+        self.rebases += 1
+        return True
 
     def review_proposal(self, api, pr, commits, files, base):
         # A different workflow also uses the Actions bot. Require bot-applied
@@ -154,6 +170,15 @@ def run(api, event):
                     api.api(f"user/{bot_id}"))
     sweep = Sweep(api, caller.policy, None, caller=caller)
     prs = api.pages(f"repos/{name}/pulls?state=open&base={quote(caller.branch, safe='')}")
+    def order(pr):
+        if not caller.rebase_limit:
+            return (not caller.priority(pr),)
+        # Give ordinary updates a turn before held proposals. A recently
+        # refreshed PR moves back in the queue even when its CI keeps failing.
+        held = any(label["name"].casefold() in REVIEW_HOLDS for label in pr["labels"])
+        return (not caller.priority(pr), held, pr.get("updated_at", ""), pr["number"])
+
+    prs.sort(key=order)
     ignored = 0
     delegated = 0
     for pr in prs:

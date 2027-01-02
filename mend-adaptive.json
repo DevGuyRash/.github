@@ -38,6 +38,7 @@
       "ignoreTests": false,
       "internalChecksAsSuccess": false,
       "rebaseWhen": "behind-base-branch",
+      "updateNotScheduled": true,
       "additionalBranchPrefix": "mend/"
     }
   ]

@@ -12,6 +12,10 @@ Reusable dependency policy for personal accounts and organizations. The hosted p
 | [Repository Actions](#automatic-prs-without-a-stored-token) | Keep scanning inside your own Actions account | GitHub bills the caller even when the reusable workflow is public. |
 | [Central Actions](#dependency-automation-marker) | Existing organization workloads that need approved hooks or shared encrypted recovery | The public policy repository runs trusted scans across enrolled repositories. Read [the privacy boundary](#privacy-and-api-limits) first. |
 
+### Update timing
+
+[Batch routine updates and prioritize selected packages](cadence.md) with one `balanced` preset in `renovate.json`. The same guide covers immediate, economical and minimal schedules, optional test selection and a rebase limit. These hosted presets are independent of the merge mode.
+
 ### Merge modes
 
 [Choose a merge mode](merge-modes.md) after selecting Mend. The existing `mend` and `mend-majors` presets stay Checked. Native lets Mend merge eligible development patches without a merge workflow. Adaptive reserves those patches for Mend and keeps the checked merger for other proposals. The optional budget controller can switch new releases to the same routing near an operator-defined usage target.

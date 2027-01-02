@@ -41,18 +41,21 @@ function preset(name) {
 }
 
 async function update(mode, overrides = {}, extra = []) {
-  const config = mergeChildConfig(getConfig(), preset(mode));
+  const config = [mode].flat().reduce((c, name) => mergeChildConfig(c, preset(name)), getConfig());
   config.semanticCommits = "disabled";
   config.labels = ["renovate"];
   config.packageRules.push(...extra);
   const { manager = "npm", depType = "devDependencies", ...change } = overrides;
   const composer = manager === "composer";
+  const docker = manager.startsWith("docker");
+  const {packageFile = docker ? "stack/compose.yaml" : composer ? "composer.json" : "package.json",
+         depName = "example", currentValue = "4.1.4"} = change;
   const [result] = await flattenUpdates(config, {
     [manager]: [{
-      packageFile: composer ? "composer.json" : "package.json",
+      packageFile,
       deps: [{
-        depName: "example", currentValue: "4.1.4", depType, versioning: "semver",
-        datasource: composer ? "packagist" : "npm",
+        depName, packageName: depName, currentValue, depType, versioning: "semver",
+        datasource: docker ? "docker" : composer ? "packagist" : "npm",
         updates: [{ updateType: "patch", newValue: "4.1.5", newVersion: "4.1.5", ...change }],
       }],
     }],
@@ -105,3 +108,117 @@ for (const [i, path] of process.argv.slice(3).entries()) {
     assert.equal(result.branchName.startsWith("renovate/mend/"), eligible);
   }
 }
+
+const { isScheduledNow } = await load("workers/repository/update/branch/schedule.js");
+const actualNow = Date.now;
+const image = {manager: "docker-compose", depType: "service"};
+const fast = [{matchFileNames:["stack/**"], addLabels:["priority-update"]}];
+const week = ["immediate","balanced","economical","minimal"];
+for (const [index, mode] of week.entries()) {
+  const first = await update(mode, image);
+  const other = await update(mode, {...image, depName:"other"});
+  assert.equal(first.branchName === other.branchName, index > 0, mode);
+  const digest = await update(mode, {...image, updateType:"digest", currentValue:"latest", newValue:"latest"});
+  const minor = await update(mode, {...image, updateType:"minor"});
+  const dev = await update(mode);
+  for (const candidate of [minor, digest, await update(mode, {...image,packageFile:"other/compose.yaml"}),
+    await update(mode, {...image,updateType:"major",newMajor:5})]) {
+    if (index) assert.notEqual(first.branchName, candidate.branchName);
+  }
+  const priority = await update(mode, image, fast);
+  assert.equal(priority.groupName, null);
+  assert.equal(priority.prPriority, 100);
+  assert.equal(priority.updateNotScheduled, true);
+  assert.equal(priority.minimumReleaseAge, "3 days");
+  assert.equal((await update(mode, {...image,updateType:"digest"}, fast)).minimumReleaseAge, null);
+  const urgent = await update(mode, {...image, isVulnerabilityAlert:true});
+  const held = await update(mode, image, [{matchDepNames:["example"],addLabels:["manual-review"]}]);
+  assert.ok(prepareLabels(held).includes("manual-review"));
+  if (index) assert.notEqual(first.branchName, held.branchName);
+  const custom = await update(mode, image, [{matchDepNames:["example"],groupName:"paired-release"}]);
+  assert.equal(custom.groupName, "paired-release");
+  const days = [];
+  for (let day = 0; day < 7; day++) {
+    Date.now = () => Date.UTC(2027,0,4+day,2);
+    for (const config of [priority, urgent]) assert.ok(isScheduledNow(config,"schedule"));
+    for (const [i,config] of [first,digest,minor,dev].entries()) {
+      if (isScheduledNow(config,"schedule")) days[i]=(days[i]||0)+1;
+    }
+    Date.now = () => Date.UTC(2027,0,4+day,17);
+    assert.equal(isScheduledNow(first,"schedule"), !index, mode + JSON.stringify(first.schedule));
+    assert.ok(isScheduledNow(priority,"schedule"));
+  }
+  assert.deepEqual(days, [[7,7,7,7],[7,7,2,1],[2,2,1,1],[1,1,1,1]][index], mode);
+}
+Date.now = actualNow;
+const adaptive = await update(["minimal", "mend-adaptive"]);
+assert.ok(adaptive.automerge && adaptive.updateNotScheduled);
+assert.deepEqual(adaptive.schedule, ["* 0-5 * * 1"]);
+const allow = [{matchPackageNames:["example"], addLabels:["delegate-to-mend"], groupName:null,groupSlug:null}];
+for (const mode of ["mend-extra", ["balanced","mend-extra"]]) {
+  for (const dep of [image, {updateType:"minor"}]) {
+    const approved = await update(mode, dep, allow);
+    assert.equal(approved.automerge, true, JSON.stringify([mode,dep,approved.addLabels,approved.groupName,approved.groupSlug,approved.branchName]));
+    assert.ok(approved.branchName.startsWith("renovate/mend/"));
+    for (const labels of [["manual-review"],["priority-update"],["database"]]) {
+      assert.equal((await update(mode,dep,[...allow,{matchDepNames:["example"],addLabels:labels}])).automerge,false);
+    }
+  }
+  assert.equal((await update(mode,image)).automerge,false);
+  for (const delta of [{updateType:"digest"}, {updateType:"major"}, {currentValue:"0.1.0"}, {isVulnerabilityAlert:true}]) {
+    assert.equal((await update(mode,{...image,...delta},allow)).automerge,false);
+  }
+}
+
+// Exercise complete branch assembly including the built-in grouping rules.
+const { resolveConfigPresets } = await load("config/presets/index.js");
+const { branchifyUpgrades } = await load("workers/repository/updates/branchify.js");
+const { config: builtins } = await resolveConfigPresets({
+  extends: JSON.parse(readFileSync(new URL("../../renovate-config.json", import.meta.url))).extends,
+});
+async function assemble(modes, manager, files, rules = []) {
+  const config = modes.reduce((base, mode) => mergeChildConfig(base, preset(mode)),
+    mergeChildConfig(getConfig(), builtins));
+  config.semanticCommits = "disabled";
+  config.errors = [];
+  config.warnings = [];
+  config.packageRules.push(...rules);
+  const {branches} = await branchifyUpgrades(config, {[manager]: files});
+  return branches;
+}
+function dependency(name, depType, updateType, datasource) {
+  return {
+    depName:name, packageName:name, depType, datasource, versioning:"semver", currentValue:"1.0.0",
+    updates:[{updateType, newValue:"1.1.0",newVersion:"1.1.0",newMajor:1}],
+  };
+}
+for (const type of ["patch","minor","digest","pinDigest"]) {
+  const stacks = ["one/app/compose.yaml","oneapp/compose.yaml"].map(packageFile => ({
+    packageFile, deps: ["image1","image2"].map(n => dependency(n, "service",type,"docker")),
+  }));
+  const batches = await assemble(["balanced"], "docker-compose", stacks);
+  assert.equal(batches.length, 2, JSON.stringify(batches.map(b=>b.branchName)));
+  for (const batch of batches) {
+    assert.equal(batch.upgrades.length, 2);
+    assert.equal(new Set(batch.upgrades.map(u=>u.packageFile)).size, 1);
+  }
+}
+for (const [app, dev] of [["a","z"],["z","a"]]) {
+  const groups = await assemble(["balanced"], "npm", [{packageFile:"package.json",deps:[
+    dependency(app,"dependencies","minor","npm"),dependency(dev,"devDependencies","minor","npm")]}]);
+  assert.equal(groups.length,2);
+  for (const g of groups) assert.deepEqual(g.schedule,[g.depName === app ? "* 0-5 * * 1,4" : "* 0-5 * * 1"]);
+}
+for (const mode of ["mend-adaptive","mend-majors"]) {
+  const groups = await assemble(["balanced",mode], "github-actions", [{packageFile:".github/workflows/ci.yml",
+    deps:["a/pkg","z/pkg"].map(n => dependency(n,"action","patch","github-tags"))}],
+    [{matchPackageNames:["z/pkg"],addLabels:["priority-update"]}]);
+  assert.equal(groups.length,2);
+  assert.equal(groups.find(g=>g.depName==="z/pkg").prPriority,100);
+}
+
+const guarded = await assemble(["balanced"],"npm",[{packageFile:"package.json",
+  deps:["normal","held"].map(n=>dependency(n,"dependencies","patch","npm"))}],
+  [{matchPackageNames:["held"],dependencyDashboardApproval:true}]);
+assert.equal(guarded.length,2);
+assert.equal(guarded.find(g=>g.depName==="normal").dependencyDashboardApproval,false);

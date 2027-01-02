@@ -1,0 +1,36 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Adaptive with explicit per-package Mend delegation for additional tested updates.",
+  "extends": [
+    "./mend-adaptive"
+  ],
+  "packageRules": [
+    {
+      "description": "Delegate only specifically approved, ungrouped, stable Docker patches and development library minors.",
+      "matchManagers": [
+        "docker-compose",
+        "dockerfile",
+        "npm",
+        "composer"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch"
+      ],
+      "matchCurrentVersion": "/^[1-9][0-9]*[.][0-9]+[.][0-9]+$/",
+      "matchNewValue": "/^[1-9][0-9]*[.][0-9]+[.][0-9]+$/",
+      "matchJsonata": [
+        "$not(isBreaking = true) and $not(isVulnerabilityAlert = true) and $not(dependencyDashboardApproval = true) and $distinct(labels) = ['renovate'] and 'delegate-to-mend' in addLabels and 'automerge-candidate' in addLabels and $count(addLabels[$ != 'delegate-to-mend' and $ != 'automerge-candidate']) = 0 and branchPrefix in ['renovate/', 'renovate-mend/'] and $not(hasBaseBranches = true) and $not(branchNameStrict = true) and $not($boolean(hashedBranchLength)) and additionalBranchPrefix = '' and branchName = '{{{branchPrefix}}}{{{additionalBranchPrefix}}}{{{branchTopic}}}' and $not($exists(group.branchName)) and $not($boolean(groupName)) and $not($boolean(groupSlug)) and ((manager in ['docker-compose','dockerfile'] and datasource = 'docker' and updateType = 'patch') or (manager in ['npm','composer'] and depType in ['devDependencies','require-dev'] and updateType = 'minor'))"
+      ],
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": false,
+      "ignoreTests": false,
+      "internalChecksAsSuccess": false,
+      "rebaseWhen": "behind-base-branch",
+      "updateNotScheduled": true,
+      "additionalBranchPrefix": "mend/",
+      "matchCurrentValue": "/^[1-9][0-9]*[.][0-9]+[.][0-9]+$/"
+    }
+  ]
+}
