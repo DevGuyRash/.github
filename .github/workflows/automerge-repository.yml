@@ -52,7 +52,7 @@ jobs:
        github.event.workflow_run.head_repository.id == github.event.repository.id &&
        startsWith(github.event.workflow_run.head_branch, 'renovate/') &&
        !startsWith(github.event.workflow_run.head_branch, 'renovate/mend/'))
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     outputs:
       merged-sha: ${{ steps.merge.outputs.merged-sha }}
