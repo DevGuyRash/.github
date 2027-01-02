@@ -1,0 +1,44 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Mend merges routine development patches. The checked workflow owns the other updates.",
+  "extends": [
+    "./mend"
+  ],
+  "stopUpdatingLabel": "do-not-merge",
+  "packageRules": [
+    {
+      "description": "Re-evaluate routing after repository rules, including late review holds.",
+      "matchJsonata": [
+        "additionalBranchPrefix = 'mend/'"
+      ],
+      "additionalBranchPrefix": "",
+      "automerge": false
+    },
+    {
+      "description": "Reserve stable npm and Composer development patches for hosted Renovate.",
+      "matchManagers": [
+        "npm",
+        "composer"
+      ],
+      "matchDepTypes": [
+        "devDependencies",
+        "require-dev"
+      ],
+      "matchUpdateTypes": [
+        "patch"
+      ],
+      "matchCurrentVersion": "/^[1-9][0-9]*[.][0-9]+[.][0-9]+$/",
+      "matchNewValue": "/^[1-9][0-9]*[.][0-9]+[.][0-9]+$/",
+      "matchJsonata": [
+        "$not(isBreaking = true) and $not(isVulnerabilityAlert = true) and $not(dependencyDashboardApproval = true) and $distinct(labels) = ['renovate'] and $distinct(addLabels) = ['automerge-candidate'] and branchPrefix in ['renovate/', 'renovate-mend/'] and $not(hasBaseBranches = true) and $not(branchNameStrict = true) and $not($boolean(hashedBranchLength)) and additionalBranchPrefix = '' and branchName = '{{{branchPrefix}}}{{{additionalBranchPrefix}}}{{{branchTopic}}}' and $not($exists(group.branchName)) and $substringBefore(groupName, '{{#unless') = '{{{manager}}} development patches' and $not($boolean(groupSlug))"
+      ],
+      "automerge": true,
+      "automergeType": "pr",
+      "platformAutomerge": false,
+      "ignoreTests": false,
+      "internalChecksAsSuccess": false,
+      "rebaseWhen": "behind-base-branch",
+      "additionalBranchPrefix": "mend/"
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Mend proposes. The optional checked workflow owns all automated merges.",
+  "extends": ["./mend"]
+}

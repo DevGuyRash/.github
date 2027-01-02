@@ -12,6 +12,7 @@ from merge_dependencies import ApiError, GitHub, REVIEW_HOLDS, SHA, Sweep
 
 EVIDENCE_ERRORS = (ApiError, KeyError, TypeError, AttributeError, ValueError, OSError)
 LABELS = {"renovate", "automerge-candidate"}
+MEND_PREFIX = "renovate/mend/"
 
 
 class Caller:
@@ -77,7 +78,9 @@ class Caller:
         return all((user or {}).get(field) == self.bot[field] for field in ("id", "login", "type"))
 
     def matches(self, pr):
-        return (pr["head"]["ref"].startswith("renovate/") and self.is_bot(pr.get("user"))
+        branch = pr["head"]["ref"]
+        return (branch.startswith("renovate/") and not branch.startswith(MEND_PREFIX)
+                and self.is_bot(pr.get("user"))
                 and (pr["head"].get("repo") or {}).get("id") == self.repo["id"]
                 and pr["base"]["repo"]["id"] == self.repo["id"]
                 and (self.target is None or pr["head"]["sha"] == self.target)
@@ -152,8 +155,13 @@ def run(api, event):
     sweep = Sweep(api, caller.policy, None, caller=caller)
     prs = api.pages(f"repos/{name}/pulls?state=open&base={quote(caller.branch, safe='')}")
     ignored = 0
+    delegated = 0
     for pr in prs:
         try:
+            if pr["head"]["ref"].startswith(MEND_PREFIX):
+                if caller.target in (None, pr["head"]["sha"]):
+                    delegated += 1
+                continue
             if pr["draft"] or not caller.matches(pr):
                 if pr["head"]["ref"].startswith("renovate/") and caller.target in (None, pr["head"]["sha"]):
                     ignored += 1
@@ -170,6 +178,8 @@ def run(api, event):
         if sweep.records and sweep.records[-1]["reason"] == "merge_postcondition_unknown":
             break
     counts = Counter(row["reason"] for row in sweep.records)
+    if delegated:
+        counts["mend_managed"] = delegated
     if ignored:
         counts["ignored_proposal"] = ignored
     print(json.dumps(counts, sort_keys=True))

@@ -1,7 +1,9 @@
 """Exercise the pinned Renovate CLI against public registry fixtures in lookup mode."""
 import json
 import os
+import sys
 import shutil
+from datetime import datetime, timezone
 from pathlib import Path
 import subprocess
 import tempfile
@@ -10,7 +12,25 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 
 
+sys.path.insert(0, str(ROOT / ".github/scripts"))
+from mend_budget import preset
+
+
 class PresetIntegration(unittest.TestCase):
+    def test_modes(self):
+        now = int(datetime.now(timezone.utc).timestamp()*1000)
+        day = 86400000
+        with tempfile.TemporaryDirectory() as directory:
+            policies = []
+            for first, last in [(-10, 1), (-10, -1), (-1, 1), (1, 2), (-3, 1)]:
+                target = Path(directory) / f"budget-{first}-{last}.json"
+                target.write_text(json.dumps(preset(now + first*day, now + last*day)))
+                policies.append(target)
+            subprocess.run(["node", Path(__file__).with_name("verify_merge_modes.mjs"),
+                            shutil.which("renovate"), *policies], check=True, timeout=60)
+            subprocess.run(["renovate-config-validator", "--strict", "--no-global", "mend-checked.json",
+                            "mend-native.json", "mend-adaptive.json", *policies], cwd=ROOT, check=True, timeout=60)
+
     def test_major_labels(self):
         subprocess.run(["node", Path(__file__).with_name("verify_major_labels.mjs"), shutil.which("renovate")],
                        check=True, timeout=60)
