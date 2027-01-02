@@ -44,6 +44,12 @@
   ],
   "packageRules": [
     {
+      "description": "Resolve Cargo Git revisions from their Git URL even when a workspace redirects its crate registry.",
+      "matchManagers": ["cargo"],
+      "matchDatasources": ["git-refs"],
+      "registryUrls": []
+    },
+    {
       "matchFileNames": [
         "archived/**",
         "**/archived/**",

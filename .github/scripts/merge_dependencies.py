@@ -56,7 +56,7 @@ class GitHub:
             except HTTPError as error:
                 if method != "GET" or error.code not in {500, 502, 503, 504} or attempt == 2:
                     raise ApiError(error.code) from None
-            except URLError:
+            except (URLError, TimeoutError, ConnectionResetError):
                 if method != "GET" or attempt == 2:
                     raise ApiError(0) from None
             time.sleep(2 ** attempt)
