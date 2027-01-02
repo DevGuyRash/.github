@@ -88,6 +88,21 @@ class RepositoryMergeTests(unittest.TestCase):
         self.assertFalse(self.output.exists())
         self.assertTrue(all(op[0] == "GET" for op in self.api.operations))
 
+    def test_mend_reserved_branches_never_reach_checked_merge_or_rebase(self):
+        for event in ("workflow_run", "schedule", "workflow_dispatch"):
+            self.env.update(GITHUB_EVENT_NAME=event)
+            for branch in ("renovate/mend/npm-patches", "renovate-mend/other"):
+                self.api.pr["head"]["ref"] = self.run_event["head_branch"] = branch
+                for behind in (False, True):
+                    self.api.behind = behind
+                    if event == "workflow_run" and branch.startswith("renovate-mend/"):
+                        self.invoke(expected=1)  # Outside the checked caller's trigger contract.
+                    elif branch.startswith("renovate/mend/"):
+                        self.assertIn("mend_managed", self.invoke())
+                    else:
+                        self.assertNotIn("merge_verified", self.invoke())
+                    self.assert_no_writes()
+
     def test_successful_ci_merges_exact_head_and_reports_verified_sha(self):
         self.assertIn("merge_verified", self.invoke())
         self.assertTrue(self.api.assert_expected_merge)
