@@ -9,7 +9,8 @@ import subprocess
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
+from urllib.error import HTTPError
 
 from test_dependency_pipeline import FakeGitHub, ROOT
 import automerge_repository as merger
@@ -108,6 +109,33 @@ class RepositoryMergeTests(unittest.TestCase):
         self.assertTrue(self.api.assert_expected_merge)
         self.assertEqual(self.output.read_text(), f"merged-sha={self.api.merge}\n")
         self.assertEqual([op[0] for op in self.api.operations if op[0] != "GET"], ["PUT"])
+
+    def test_sweep_never_retries_an_unsuccessful_ci_job(self):
+        self.env.update(GITHUB_EVENT_NAME="schedule")
+        for conclusion in ("failure", "timed_out", "cancelled", "startup_failure"):
+            with self.subTest(conclusion=conclusion):
+                self.api.checks["check_runs"][0].update(status="completed", conclusion=conclusion)
+                for _ in range(2):
+                    self.assertIn("check_not_successful", self.invoke())
+                self.assert_no_writes()
+
+    def test_api_retry_is_bounded_and_never_replays_a_write(self):
+        transient = HTTPError("https://api.github.com/", 503, "unavailable", {}, None)
+        response = MagicMock()
+        response.__enter__.return_value.headers = {}
+        response.__enter__.return_value.read.return_value = b'{"state":"open"}'
+        with patch.dict(os.environ, GH_TOKEN="fixture"), patch("merge_dependencies.time.sleep") as sleep, \
+                patch("merge_dependencies.urlopen", side_effect=[transient, response]) as request:
+            api = merger.GitHub()
+            self.assertEqual(api.api("repos/example/project/pulls/1"), {"state":"open"})
+            self.assertEqual(request.call_count, 2)
+            sleep.assert_called_once_with(1)
+            request.side_effect = transient
+            for method, count in (("GET", 3), ("PUT", 1), ("POST", 1)):
+                request.reset_mock()
+                with self.assertRaises(merger.ApiError):
+                    api.api("repos/example/project/pulls/1", method)
+                self.assertEqual(request.call_count, count)
 
     def test_documented_caller_schedules_serialized_retries_after_pending_checks(self):
         workflow = ROOT / ".github/workflows/automerge-repository.yml"

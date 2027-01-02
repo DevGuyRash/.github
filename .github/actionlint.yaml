@@ -1,0 +1,4 @@
+# actionlint 1.7.12 lacks this GitHub-hosted label. Remove when the pinned release recognizes it.
+self-hosted-runner:
+  labels:
+    - ubuntu-26.04

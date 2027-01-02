@@ -8,14 +8,24 @@ permissions:
   contents: read
 jobs:
   contracts:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s .github/tests
-      - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 .github/workflows/*.yml
+      - name: Lint workflows and verify unknown runner labels still fail
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          lint="$(go env GOPATH)/bin/actionlint"
+          "$lint" .github/workflows/*.yml
+          invalid="$RUNNER_TEMP/unknown-runner.yml"
+          sed -E 's/runs-on: ubuntu-[0-9]+[.][0-9]+$/runs-on: ubuntu-99.04/' .github/workflows/validate-renovate.yml > "$invalid"
+          if "$lint" -config-file .github/actionlint.yaml "$invalid" > "$RUNNER_TEMP/diagnostic"; then
+            exit 1
+          fi
+          grep -F 'label "ubuntu-99.04" is unknown' "$RUNNER_TEMP/diagnostic"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'

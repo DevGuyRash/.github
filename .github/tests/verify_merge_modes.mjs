@@ -247,3 +247,13 @@ for (const profile of ["mend-majors","mend-adaptive"]) {
   assert.equal(security.groupName,null);
   assert.ok(isScheduledNow(security,"schedule"));
 }
+
+// Cargo can attach a workspace's replacement crate index to every dependency.
+const { applyPackageRules } = await load("util/package-rules/index.js");
+const registryUrls = ["sparse+https://index.crates.io:443/"];
+for (const [manager, datasource] of [["cargo","git-refs"], ["cargo","crate"], ["custom.regex","git-refs"]]) {
+  const dep = await applyPackageRules({
+    manager, datasource, registryUrls, depName:"example", packageRules:preset("balanced").packageRules,
+  });
+  assert.deepEqual(dep.registryUrls, manager === "cargo" && datasource === "git-refs" ? [] : registryUrls);
+}
