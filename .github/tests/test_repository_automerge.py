@@ -110,6 +110,12 @@ class RepositoryMergeTests(unittest.TestCase):
         inputs = shared["on"]["workflow_call"]["inputs"]
         self.assertEqual(inputs["trusted-bot-id"]["default"], "41898282")
         self.assertFalse(inputs["workflow-pin-check"]["default"])
+        self.assertNotIn("permissions", shared)
+        self.assertNotIn("permissions", job)
+        self.assertNotIn("actions", caller["jobs"]["merge"]["permissions"])
+        for name in ("runtime-tests", "major-checks"):
+            self.assertEqual(inputs[name]["default"], "")
+            self.assertEqual(job["steps"][-1]["env"][name.upper().replace("-", "_")], "${{ inputs." + name + " }}")
         self.assertEqual(job["steps"][-1]["env"]["WORKFLOW_PIN_CHECK"], "${{ inputs.workflow-pin-check }}")
         check = self.api.checks["check_runs"][0]
         check.update(status="in_progress", conclusion=None)
@@ -307,6 +313,182 @@ class RepositoryMergeTests(unittest.TestCase):
         self.assertIn("workflow_change", self.invoke())
         self.api.files = [{"filename": ".github/actions/setup/action.yml"}]
         self.assertIn("approval_required", self.invoke())
+        self.assert_no_writes()
+
+    def mark_major(self):
+        label = {"name": "checked-major"}
+        self.api.pr["labels"].append(label)
+        self.api.events.append({"event": "labeled", "actor": self.api.bot, "label": label})
+
+    def test_coverage_only_for_majors_even_if_label_removed(self):
+        self.env.update(MAJOR_CHECKS='{"*.yaml":["integration"],"compose.*":["build"]}', DRY_RUN="true")
+        self.assertIn("would_merge", self.invoke())
+        self.mark_major()
+        self.api.pr["labels"].pop()
+        for name in ("integration", "build"):
+            self.assertIn("major_check_missing", self.invoke())
+            self.api.checks["check_runs"].append(dict(self.api.checks["check_runs"][0], name=name))
+            self.api.checks["total_count"] += 1
+        self.assertIn("would_merge", self.invoke())
+        self.api.files[0]["previous_filename"] = "other.toml"
+        self.assertIn("major_path_uncovered", self.invoke())
+        self.assert_no_writes()
+
+    def test_invalid_coverage_config_rejected(self):
+        for raw in ('{}', '{"a":["test"],"a":["lint"]}', '{"a":"build"}', '{"a":[]}'):
+            self.env.update(MAJOR_CHECKS=raw)
+            self.invoke(expected=1)
+        self.assert_no_writes()
+
+    def runtime_fixture(self):
+        self.workflow_fixture()
+        self.mark_major()
+        self.env.update(RUNTIME_TESTS='{"ci":"Test"}')
+        old = f"""jobs:
+  ci:
+    name: Runtime
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Setup
+        uses: actions/setup-node@{'1'*40}
+        with:
+          node-version: '22'
+      - name: Test
+        run: npm test
+"""
+        self.api.content.update({self.api.base: old, self.api.head: old.replace("22", "26")})
+        success = dict(status="completed", conclusion="success")
+        check = dict(self.api.checks["check_runs"][0], name="Runtime", id=71)
+        self.api.checks["check_runs"].append(check)
+        self.api.checks["total_count"] += 1
+        self.job = dict(check, run_id=88, run_attempt=1,
+                        steps=[dict(success, name=name) for name in ("Setup", "Test")])
+        self.run_data = dict(self.run_event, id=88, path=self.api.files[0]["filename"], run_attempt=1,
+                             pull_requests=[self.api.pr], **success)
+        request = self.api.api
+
+        def dispatch(path, method="GET", data=None):
+            if path == "repos/example/project/actions/jobs/71":
+                return deepcopy(self.job)
+            if path == "repos/example/project/actions/runs/88":
+                return deepcopy(self.run_data)
+            return request(path, method, data)
+
+        self.api.api = dispatch
+
+    def test_runtime_merge_preview_then_live_requires_current_test(self):
+        self.runtime_fixture()
+        self.env.update(DRY_RUN="true")
+        for language, old, new in (("node", "22", "26"), ("python", "2.7", "3.13"),
+                                   ("go", "1.25", "2.0"), ("java", "17", "21")):
+            with self.subTest(language=language):
+                before = self.api.content[self.api.base].replace("node", language).replace("'22'", f"'{old}'")
+                with patch.dict(self.api.content, {self.api.base: before, self.api.head: before.replace(old, new)}):
+                    self.assertIn("would_merge", self.invoke())
+        self.assert_no_writes()
+        self.env.update(DRY_RUN="false")
+        self.assertIn("merge_verified", self.invoke())
+        self.assertTrue(self.api.assert_expected_merge)
+
+    def test_runtime_version_evidence_must_match(self):
+        self.runtime_fixture()
+        for obj, change, reason in (
+            (self.run_data, {"event": "push"}, "runtime_run_unverified"),
+            (self.run_data, {"pull_requests": []}, "runtime_run_unverified"),
+            (self.run_data, {"path": "release.yml"}, "runtime_run_unverified"),
+            (self.job, {"head_sha": self.api.base}, "runtime_job_unverified"),
+            (self.job, {"run_attempt": 2}, "runtime_job_unverified"),
+            (self.job["steps"][0], {"conclusion": "skipped"}, "runtime_test_unverified"),
+            (self.job["steps"][1], {"conclusion": "failure"}, "runtime_test_unverified"),
+            (self.job, {"steps": self.job["steps"][::-1]}, "runtime_test_unverified"),
+            (self.env, {"RUNTIME_TESTS": ""}, "workflow_change"),
+            (self.env, {"RUNTIME_TESTS": '{"other":"Test"}'}, "runtime_test_unmapped"),
+        ):
+            with self.subTest(change=change), patch.dict(obj, change):
+                self.assertIn(reason, self.invoke())
+        self.api.checks["check_runs"].pop()
+        self.api.checks["total_count"] -= 1
+        self.assertIn("major_check_missing", self.invoke())
+        self.assert_no_writes()
+
+    def test_ambiguous_decimal_or_disabled_python_path(self):
+        self.runtime_fixture()
+        for language, old, new, reason in (
+            ("go", "1.19", "1.20", "workflow_change"),
+            ("python", "'3.9'", "'3.10'", "runtime_test_unmapped"),
+        ):
+            before = self.api.content[self.api.base].replace("node", language).replace("'22'", old)
+            if language == "python":
+                before = before.replace("with:", "with:\n          update-environment: false")
+            with patch.dict(self.api.content, {self.api.base: before, self.api.head: before.replace(old, new)}):
+                self.assertIn(reason, self.invoke())
+        self.assert_no_writes()
+
+    def test_runtime_header_positions_and_reused_step(self):
+        self.runtime_fixture()
+        self.env.update(DRY_RUN="true")
+        for ref, text in self.api.content.items():
+            self.api.content[ref] = "# CI\n---\n" + text + "  lint:\n    uses: ./.github/workflows/lint.yml\n"
+        self.assertIn("would_merge", self.invoke())
+        for ref, text in self.api.content.items():
+            self.api.content[ref] = text.replace("- name: Setup", "- &shared\n        name: Setup") + (
+                "  release:\n    runs-on: ubuntu-latest\n    steps:\n      - *shared\n")
+        self.assertIn("workflow_change", self.invoke())
+        self.assert_no_writes()
+
+    def test_runtime_unavailable_evidence_holds_only_this_proposal(self):
+        self.runtime_fixture()
+        request = self.api.api
+        for status in (403, 404):
+            def unavailable(path, *args):
+                if path.endswith("/actions/runs/88"):
+                    raise merger.ApiError(status)
+                return request(path, *args)
+            with patch.object(self.api, "api", side_effect=unavailable):
+                self.assertIn("runtime_evidence_unavailable", self.invoke())
+        self.assert_no_writes()
+
+    def test_runtime_reject_reset_between_setup_and_test(self):
+        self.runtime_fixture()
+        for ref, text in self.api.content.items():
+            self.api.content[ref] = text.replace("      - name: Test", """      - uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+      - name: Test""")
+        self.assertIn("runtime_test_unmapped", self.invoke())
+        self.assert_no_writes()
+
+    def test_runtime_holds_and_boundary(self):
+        self.runtime_fixture()
+        self.api.events.append({"event": "labeled", "actor": self.api.bot, "label": {"name": "manual-review"}})
+        self.assertIn("approval_required", self.invoke())
+        self.api.events.pop()
+        request = self.api.api
+
+        def change(path, *args):
+            result = request(path, *args)
+            if path.endswith("actions/jobs/71"):
+                self.job["steps"].pop()
+            return result
+
+        self.api.api = change
+        self.assertIn("runtime_test_unverified", self.invoke())
+        self.assert_no_writes()
+
+    def test_runtime_must_be_only_change_in_pinned_setup(self):
+        self.runtime_fixture()
+        before = self.api.content[self.api.base]
+        after = self.api.content[self.api.head]
+        for start, end in ((before, after.replace("26", "18")), (before, after.replace("npm test", "npm run build")),
+                           (before, after + "permissions: write-all\n"),
+                           (before, after.replace("26", "26.x")), ("1"*40, "v7"),
+                           ("actions/setup-node", "other/setup-node"), ("with:", "run: |")):
+            if start != before:
+                start, end = before.replace(start, end), after.replace(start, end)
+            with patch.dict(self.api.content, {self.api.base: start, self.api.head: end}):
+                self.assertIn("workflow_change", self.invoke())
+        self.api.events.pop()
+        self.assertIn("workflow_change", self.invoke())
         self.assert_no_writes()
 
     def workflow_fixture(self):

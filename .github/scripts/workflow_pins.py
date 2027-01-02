@@ -22,7 +22,7 @@ def read_workflow(api, repo, path, ref):
 def eligible_lines(lines):
     # Exclude lookalikes in shell scripts, descriptions and other scalar values.
     result = subprocess.run(
-        ["yq", "-o=json", "[.jobs[] | (.runs-on, .steps[]?.uses) | select(. != null) | line]", "-"],
+        ["yq", "--header-preprocess=false", "-o=json", "[.jobs[] | (.runs-on, .steps[]?.uses) | select(. != null) | line]", "-"],
         input=b"\n".join(lines), capture_output=True, timeout=5, env={"PATH": os.environ.get("PATH", os.defpath)},
     )
     return set(json.loads(result.stdout)) if result.returncode == 0 else set()

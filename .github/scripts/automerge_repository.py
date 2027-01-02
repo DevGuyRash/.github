@@ -6,15 +6,12 @@ from pathlib import Path
 from urllib.parse import quote
 
 from workflow_pins import pins_only
+from major_coverage import ProposalError, file_checks, mapping, runtime_jobs, verify_coverage
 from generate_dependencies import MEND, check_proposal, generated_commit, generated_identity, remote_policy, signed
 from merge_dependencies import ApiError, GitHub, REVIEW_HOLDS, SHA, Sweep
 
 EVIDENCE_ERRORS = (ApiError, KeyError, TypeError, AttributeError, ValueError, OSError)
 LABELS = {"renovate", "automerge-candidate"}
-
-
-class ProposalError(Exception):
-    """Fixed rejection code safe for aggregate logs."""
 
 
 class Caller:
@@ -23,7 +20,12 @@ class Caller:
         self.branch = repo["default_branch"]
         self.dry_run = dry_run
         self.target = None
+        self.workflow = os.getenv("WORKFLOW_PIN_CHECK", "")
+        self.major_checks = mapping(os.getenv("MAJOR_CHECKS"), lists=True)
+        self.runtime_tests = mapping(os.getenv("RUNTIME_TESTS"))
         self.generation = os.environ.get("GENERATION_CHECK", "")
+        if self.runtime_tests and (not self.workflow or self.generation or bot["id"] != MEND):
+            raise ValueError("runtime tests require the Mend workflow pin check")
         if self.generation and (bot["id"] != MEND or self.generation == check or not self.generation.strip()):
             raise ValueError("generation needs Mend and two distinct checks")
         if (repo["id"] != int(os.environ["GITHUB_REPOSITORY_ID"])
@@ -65,7 +67,7 @@ class Caller:
         if self.generation:
             self.policy["repositories"][repo["full_name"]]["required_checks"].append(
                 {"app_slug": "github-actions", "name": self.generation})
-            # Only the exact second commit validated by review_required is admitted.
+            # Only the exact second commit validated by review_proposal is admitted.
             self.policy["trusted_renovate_identity"]["legacy_commit_authors"] = [{
                 "name": "github-actions[bot]",
                 "email": "41898282+github-actions[bot]@users.noreply.github.com",
@@ -81,7 +83,7 @@ class Caller:
                 and (self.target is None or pr["head"]["sha"] == self.target)
                 and LABELS <= {label["name"] for label in pr["labels"]})
 
-    def review_required(self, api, pr, commits, files, base):
+    def review_proposal(self, api, pr, commits, files, base):
         # A different workflow also uses the Actions bot. Require bot-applied
         # classification and never release an earlier review hold by label removal.
         if len(commits) != 1 and not (self.generation and len(commits) == 2):
@@ -114,17 +116,31 @@ class Caller:
         bot_labels = {e["label"]["name"] for e in events if e["event"] == "labeled" and self.is_bot(e["actor"])}
         if not LABELS <= bot_labels:
             raise ProposalError("missing_bot_labels")
+        major = "checked-major" in bot_labels or any(l["name"] == "checked-major" for l in pr["labels"])
         paths = [path for f in files for path in (f["filename"], f.get("previous_filename", ""))]
-        if any(path.startswith(".github/workflows/") for path in paths):
-            if (self.generation or self.bot["id"] != MEND or not os.getenv("WORKFLOW_PIN_CHECK")
-                    or not pins_only(api, self.repo["full_name"], commit["parents"][0]["sha"], pr["head"]["sha"],
-                                     files, os.environ["WORKFLOW_PIN_CHECK"])):
+        runtime = {}
+        workflow_change = any(path.startswith(".github/workflows/") for path in paths)
+        if workflow_change:
+            if self.generation or self.bot["id"] != MEND or not self.workflow:
                 raise ProposalError("workflow_change")
-        elif any(path.startswith(".github/") for path in paths):
-            return True
-        return any(
+            parent, head = commit["parents"][0]["sha"], pr["head"]["sha"]
+            repository = self.repo["full_name"]
+            if not pins_only(api, repository, parent, head, files, self.workflow):
+                if (not self.runtime_tests or "checked-major" not in bot_labels or len(files) != 1
+                        or not any(label["name"] == "checked-major" for label in pr["labels"])
+                        or files[0]["filename"] != f".github/workflows/{self.workflow}"
+                        or files[0].get("status") != "modified" or "previous_filename" in files[0]):
+                    raise ProposalError("workflow_change")
+                runtime = runtime_jobs(api, repository, files[0]["filename"], parent, head, self.runtime_tests)
+        required = file_checks(self.major_checks, files) if major else set()
+        protected = not workflow_change and any(path.startswith(".github/") for path in paths)
+        hold = protected or any(
             e["event"] == "labeled" and e["label"]["name"].casefold() in REVIEW_HOLDS for e in events
         )
+        return hold, (required, runtime)
+
+    def check_coverage(self, api, pr, checks, coverage):
+        verify_coverage(api, self.repo, pr, checks, *coverage, self.workflow)
 
 
 def run(api, event):

@@ -151,6 +151,29 @@ Independently, set `workflow-pin-check: check.yml` alongside `trusted-bot-id: '2
 
 Both hosted presets inherit the same grouping, release-age rules, custom managers, pinning and PR limits as the organization runner. Hosted rebases are on demand to reduce repeat CI. Mend controls credentials, caching, scheduling and infrastructure. Keep the central runner for approved post-upgrade commands or encrypted recovery. For an organization-wide onboarding default, point `renovate-config/default.json` in that organization at your chosen preset using [Renovate's discovery convention](https://docs.renovatebot.com/config-overview/#onboarding-config). Existing repositories still need their own merge caller and exact CI check.
 
+#### Require tests relevant to each major
+
+Set explicit permissions on the calling job as shown in the [merge example](#optional-checked-merges-for-external-repositories). This workflow inherits that job's token scope. Only callers enabling `runtime-tests` need to add `actions: read` alongside `checks: read` to verify workflow and step results. Keep unrelated permissions out of the caller.
+
+Both options below are independent and off by default. Add them under the external merger's `with` block. Start in preview. The merger reads existing check results without starting new test jobs. [Mend Community Cloud](https://docs.mend.io/renovate/latest/mend-renovate-cloud-resource-tiers) covers scanning. [Renovate-managed merging](https://docs.renovatebot.com/key-concepts/automerge/) would use no Actions job for the merge itself. These presets keep that off so that only this checked merger writes merges. Private CI, generation, merge sweeps and downstream builds can all draw from the caller's Actions allowance.
+
+```yaml
+      workflow-pin-check: check.yml
+      major-checks: |
+        {
+          "package*.json": ["Browser integration"],
+          ".github/workflows/check.yml": ["Node tests"]
+        }
+      runtime-tests: |
+        {"node": "Run integration tests"}
+```
+
+`major-checks` maps case-sensitive file globs to exact Actions check names. Every changed path on a checked major must match, including old names on renames and generated files. Python fnmatch treats slashes as ordinary characters. Use `"*": ["verify"]` as a catch-all if the normal check covers other paths. All overlapping rules apply in addition to the normal required check. A prior bot-applied `checked-major` label still counts if removed. For `major_path_uncovered`, review the paths and extend the mapping on the default branch if appropriate. For `major_check_missing` or `major_check_ambiguous`, verify that each relevant job ran exactly once on this head.
+
+`runtime-tests` maps each affected workflow job ID to the exact name of a later test step in the same job. For example, job `node` above has the display name `Node tests`, a named SHA-pinned `actions/setup-node` step and a subsequent `run` step named `Run integration tests`. Choose a test that uses the installed runtime. The merger checks execution and success of both steps, and cannot infer what an arbitrary command tests.
+
+Only Mend checked majors changing literal numeric versions on pinned `actions/setup-node`, `setup-python`, `setup-java` or `setup-go` steps in the single specified validation workflow qualify. Keep version precision and quoting unchanged and quote dotted versions. Python 3.x and Go 1.x minor updates normally lack the major label and remain outside this rule. Mixed edits, YAML anchors, intervening setup of the same runtime, matrix jobs, ambiguous names, missing evidence, skipped tests and review holds prevent unattended merging. This option requires `workflow-pin-check` and is separate from generated metadata. For `runtime_evidence_unavailable`, check the caller’s Actions read permission and availability of job history. If a `runtime_*` decision blocks a PR, check the job ID, static step names, and successful PR run for this exact head and base. Rebase stale proposals and run a fresh complete CI pass before retrying. Never waive unrelated failures to release a major.
+
 ### Latest Docker images
 
 Use normal Compose syntax: `image: vendor/application:latest@sha256:<current-digest>`. Renovate's built-in Compose manager updates the digest while preserving `latest`. The shared preset enables digest pinning and applies no release-age delay to digest updates. A plain `latest` tag is initially pinned by Renovate; no executable comment or per-image central rule is needed. A Git-backed deployment owner can deploy the merged change through its normal webhook.

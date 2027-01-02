@@ -197,7 +197,8 @@ class Sweep:
             # rejects any truncated comparison against the PR's changed_files.
             files = comparison["files"] if self.caller else api.pages(f"{prefix}/pulls/{number}/files")
             if self.caller:
-                needs_approval = self.caller.review_required(api, pr, commits, files, base) or needs_approval
+                hold, coverage = self.caller.review_proposal(api, pr, commits, files, base)
+                needs_approval |= hold
             refresh = evaluate_refresh_candidate(repository=repository, policy=self.policy, pull_request=normalized, commits=commits, changed_files=files, comparison=comparison, current_base_sha=base)
             if refresh["action"] == "block":
                 if refresh["reason"] in {"comparison_evidence_stale", "protected_caller_changed", "refresh_committer_protected_change"}:
@@ -257,13 +258,16 @@ class Sweep:
                 reason = candidate["reason"]
                 self.record(repository, number, "pending" if reason in {"check_pending", "status_pending"} else "blocked", reason)
                 return
+            if self.caller:
+                self.caller.check_coverage(api, pr, checks, coverage)
             # Reread the authorization and all observed checks at the merge boundary.
             current = api.api(f"{prefix}/pulls/{number}")
             current_base = api.api(f"{prefix}/commits/{quote(default_branch, safe='')}")["sha"]
             if authorization_surface(current) != authorization_surface(pr) or current_base != base:
                 continue
-            if self.caller and self.caller.review_required(api, current, commits, files, base):
-                needs_approval = True
+            if self.caller:
+                hold, coverage = self.caller.review_proposal(api, current, commits, files, base)
+                needs_approval |= hold
             if needs_approval and not human_approved(api, repository, current, users_only=bool(self.caller)):
                 self.record(repository, number, "human", "approval_required")
                 return
@@ -273,6 +277,8 @@ class Sweep:
             if not final["eligible"]:
                 self.record(repository, number, "pending", final["reason"])
                 return
+            if self.caller:
+                self.caller.check_coverage(api, current, final_checks, coverage)
             if current.get("mergeable") is not True or current.get("mergeable_state") not in {"clean", "has_hooks"}:
                 if current.get("mergeable_state") == "dirty":
                     self.request_rebuild(repository, current, "merge_conflict")
